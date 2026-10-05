@@ -11,8 +11,6 @@ constexpr int BUZZER_PIN = 5;
 constexpr int SDA_PIN = 8;
 constexpr int SCL_PIN = 9;
 
-// HIGH 신호로 울리는 능동형 부저/구동 회로: true
-// LOW 신호로 울리는 부저 모듈: false
 constexpr bool BUZZER_ACTIVE_HIGH = true;
 constexpr uint32_t PRINT_MS = 500;
 constexpr uint32_t STALE_MS = 2000;
@@ -41,7 +39,6 @@ void setBuzzer(bool on) {
 }
 
 Stage temperatureStage(float t) {
-  // 하강할 때도 같은 기준을 사용합니다. 추가 온도 여유는 없습니다.
   if (t >= 50.0f) return ALARM50;
   if (t >= 40.0f) return WARN40;
   if (t >= 30.0f) return WARN30;
@@ -49,7 +46,7 @@ Stage temperatureStage(float t) {
 }
 
 void enterStage(Stage next, uint32_t now) {
-  if (next == stage) return;  // 같은 구간이면 경보를 다시 시작하지 않음
+  if (next == stage) return;  
   stage = next;
   stageAt = now;
   alarmRunning = (next == WARN30 || next == WARN40 || next == ALARM50);
@@ -68,7 +65,6 @@ const char *stageName(Stage s) {
   }
 }
 
-// 센서 읽기는 별도 작업에서 실행: 부저/LED/시리얼의 시간을 방해하지 않음.
 void sensorTask(void *parameter) {
   if (!Wire.begin(SDA_PIN, SCL_PIN, 400000)) {
     Reading error = {NAN, millis(), false};
@@ -80,17 +76,15 @@ void sensorTask(void *parameter) {
   if (!mlx.begin(MLX90640_I2CADDR_DEFAULT, &Wire)) {
     Reading error = {NAN, millis(), false};
     xQueueOverwrite(readings, &error);
-    // 초기화 실패는 배선을 확인한 뒤 RESET. 실행 중 읽기 오류는 아래에서 재시도.
     vTaskDelete(nullptr);
     return;
   }
-  Wire.setClock(400000);  // 라이브러리 초기화 후 I2C 속도 재설정
+  Wire.setClock(400000);  
   mlx.setMode(MLX90640_CHESS);
   mlx.setResolution(MLX90640_ADC_18BIT);
   mlx.setRefreshRate(MLX90640_8_HZ);
 
   for (;;) {
-    // 이전 프레임의 값이 남아 정상 데이터처럼 쓰이지 않게 합니다.
     for (float &t : frame) t = NAN;
     bool valid = (mlx.getFrame(frame) == 0);
     float hottest = -INFINITY;
@@ -117,7 +111,6 @@ void updateOutputs(uint32_t now) {
   switch (stage) {
     case STARTUP:
       ledOn = true;
-      // 능동형 부저: 음높이 변경 대신 0.1초씩 3번 울림.
       buzzerOn = (elapsed < STARTUP_MS && elapsed % 200 < 100);
       break;
     case NORMAL:
@@ -182,9 +175,8 @@ void loop() {
     }
   } else if (!startupPlayed) {
     startupPlayed = true;
-    enterStage(STARTUP, now);        // 첫 정상 프레임을 받은 뒤 시작 알림
+    enterStage(STARTUP, now);        
   } else if (stage != STARTUP || uint32_t(now - stageAt) >= STARTUP_MS) {
-    // 구간이 바뀌면 이전 경보 중단 후 새 구간 패턴을 한 번 실행합니다.
     enterStage(temperatureStage(latest.maxC), now);
   }
 
@@ -193,7 +185,7 @@ void loop() {
   if (uint32_t(now - lastPrint) >= PRINT_MS) {
     lastPrint += PRINT_MS;
     if (uint32_t(now - lastPrint) >= PRINT_MS) lastPrint = now;
-    if (Serial) {                   // 모니터를 열지 않아도 경보는 동작
+    if (Serial) {                   
       if (fresh) Serial.printf("Tmax=%.2f C | State=%s\n", latest.maxC, stageName(stage));
       else Serial.printf("Tmax=-- C | State=%s\n", stageName(stage));
     }
